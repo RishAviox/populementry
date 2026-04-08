@@ -1,0 +1,1332 @@
+openapi: 3.0.3
+info:
+  title: Populemetry Waitlist Server API
+  description: |
+    A high performance server for Populemetry's prelaunch waitlist built using Node.js, TypeScript, and Express.
+    
+    This API provides functionality for user registration, authentication, referrals, funding, and waitlist management.
+    
+    ## Authentication
+    The API uses magic link authentication for user login and session management via cookies.
+    
+    ## Rate Limiting
+    API endpoints are rate-limited to prevent abuse. Please see individual endpoint documentation for specific limits.
+  version: 1.0.0
+  contact:
+    name: Populemetry Support
+    url: https://github.com/populemetry/populemetry-waitlist-server
+  license:
+    name: UNLICENSED
+
+servers:
+  - url: /api/v1
+    description: API v1
+
+tags:
+  - name: Authentication
+    description: Magic link authentication and session management
+  - name: Users
+    description: User registration, confirmation, and profile management
+  - name: Funding
+    description: Funding operations, transactions, and payment processing
+  - name: Referrals
+    description: Referral system and invitations
+  - name: Waitlist
+    description: Waitlist management and leaderboard
+
+paths:
+  /auth/request-link:
+    post:
+      tags:
+        - Authentication
+      summary: Request a magic login link
+      description: Sends a magic login link to the specified email address
+      operationId: requestMagicLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: Valid email address to send magic link to
+                  example: user@example.com
+      responses:
+        '200':
+          description: Magic link email sent successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Magic link email sent successfully
+                  result:
+                    type: object
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/verify:
+    post:
+      tags:
+        - Authentication
+      summary: Verify a magic link token
+      description: Verifies a magic link token and receives a session token via cookie
+      operationId: verifyMagicLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+              properties:
+                token:
+                  type: string
+                  minLength: 64
+                  maxLength: 64
+                  description: 64-character magic link token
+                  example: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
+      responses:
+        '200':
+          description: Login successful
+          headers:
+            Set-Cookie:
+              description: Session cookie
+              schema:
+                type: string
+                example: access_token=jwt_token; HttpOnly; Secure; SameSite=strict; Max-Age=3600
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Login successful
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/register:
+    post:
+      tags:
+        - Users
+      summary: Register a new user
+      description: Register a new user with email and optional referral code
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: Valid email address
+                  example: user@example.com
+                referralCode:
+                  type: string
+                  pattern: '^[a-zA-Z0-9]{12}$'
+                  description: Optional 12-character alphanumeric referral code
+                  example: ABC123DEF456
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRegistrationResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/register/confirm:
+    get:
+      tags:
+        - Users
+      summary: Confirm user registration
+      description: Confirm user registration using a magic link token
+      operationId: confirmRegistration
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 64
+            maxLength: 64
+          description: 64-character confirmation token
+          example: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
+        - name: referralCode
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9]{12}$'
+          description: Optional 12-character alphanumeric referral code
+          example: ABC123DEF456
+      responses:
+        '200':
+          description: Registration confirmed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/register/confirm/resend:
+    post:
+      tags:
+        - Users
+      summary: Resend confirmation email
+      description: Resend confirmation email to the specified address
+      operationId: resendConfirmationEmail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: Email address to resend confirmation to
+                  example: user@example.com
+      responses:
+        '200':
+          description: Confirmation email resent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/update-names:
+    post:
+      tags:
+        - Users
+      summary: Update user names
+      description: Update the authenticated user's first and last name
+      operationId: updateUserNames
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - FNAME
+                - LNAME
+              properties:
+                FNAME:
+                  type: string
+                  description: First name
+                  example: Bruce
+                LNAME:
+                  type: string
+                  description: Last name
+                  example: Wayne
+      responses:
+        '200':
+          description: Names updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/update-referral-code:
+    post:
+      tags:
+        - Users
+      summary: Update the user's referral code
+      description: Generate and update the authenticated user's referral code
+      operationId: resetReferralCode
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Referral code reset successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Referral code reset successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /users/resend-referral-link:
+    post:
+      tags:
+        - Users
+      summary: Resend referral link to the user
+      description: Resend the referral link to the authenticated user
+      operationId: resendReferralLink
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Referral link resent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/start:
+    post:
+      tags:
+        - Funding
+      summary: Initiate funding process
+      description: Initiates the funding process for the current user
+      operationId: startFunding
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amountCents
+              properties:
+                amountCents:
+                  type: number
+                  description: Amount to fund in cents
+                  example: 2500
+                  minimum: 1
+      responses:
+        '200':
+          description: Funding process initiated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingInitiationResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/webhooks/stripe:
+    post:
+      tags:
+        - Funding
+      summary: Handle Stripe webhook events
+      description: Processes Stripe webhook events for funding transactions
+      operationId: handleStripeWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Stripe webhook event payload
+      responses:
+        '200':
+          description: Webhook processed successfully
+        '400':
+          description: Invalid webhook payload
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/webhooks/paypal:
+    post:
+      tags:
+        - Funding
+      summary: Handle PayPal webhook events
+      description: Processes PayPal webhook events for funding transactions
+      operationId: handlePayPalWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: PayPal webhook event payload
+      responses:
+        '200':
+          description: Webhook processed successfully
+        '400':
+          description: Invalid webhook payload
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/paypal/capture:
+    post:
+      tags:
+        - Funding
+      summary: Capture PayPal order
+      description: Captures a PayPal order after it has been approved
+      operationId: capturePayPalOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                orderId:
+                  type: string
+                  description: PayPal order ID to capture
+                  example: 1234567890ABCDEF
+      responses:
+        '200':
+          description: PayPal order captured successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/summary:
+    get:
+      tags:
+        - Funding
+      summary: Get funding summary
+      description: Retrieves a summary of the user's funding status, including current tier and funding progress
+      operationId: getFundingSummary
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Funding summary retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/transactions:
+    get:
+      tags:
+        - Funding
+      summary: Get funding transactions
+      description: Retrieves a paginated list of funding transactions for the current user
+      operationId: getFundingTransactions
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: Number of transactions per page
+      responses:
+        '200':
+          description: Funding transactions retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFundingTransactions'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/activity:
+    get:
+      tags:
+        - Funding
+      summary: Get global funding activity
+      description: Retrieves a paginated list of global funding activity across the waitlist
+      operationId: getFundingActivity
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: Number of activities to return
+      responses:
+        '200':
+          description: Funding activity retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingActivityList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /funding/tiers:
+    get:
+      tags:
+        - Funding
+      summary: Get funding tiers
+      description: Retrieves all available funding tiers
+      operationId: getFundingTiers
+      responses:
+        '200':
+          description: Funding tiers retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FundingTiersList'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /referrals/tiers:
+    get:
+      tags:
+        - Referrals
+      summary: Get referral tiers
+      description: Get all available referral tiers
+      operationId: getReferralTiers
+      responses:
+        '200':
+          description: Referral tiers retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralTiersList'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /referrals/summary:
+    get:
+      tags:
+        - Referrals
+      summary: Get referral summary
+      description: Get a summary of the user's referrals
+      operationId: getReferralSummary
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: Number of recent referrals to include in summary
+      responses:
+        '200':
+          description: Referral summary retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /referrals/activity:
+    get:
+      tags:
+        - Referrals
+      summary: Get referral activity
+      description: Get a paginated list of global referral activity
+      operationId: getReferralActivity
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: Number of activities per page
+      responses:
+        '200':
+          description: Referral activity retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedReferralActivity'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /referrals/invite:
+    post:
+      tags:
+        - Referrals
+      summary: Request an invite via email
+      description: Send an invitation to join the waitlist via email
+      operationId: requestInvite
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - inviteeEmail
+                - referralCode
+              properties:
+                inviteeEmail:
+                  type: string
+                  format: email
+                  description: Email address of the person to invite
+                  example: invitee@example.com
+                referralCode:
+                  type: string
+                  pattern: '^[a-zA-Z0-9]{12}$'
+                  description: 12-character alphanumeric referral code
+                  example: ABC123DEF456
+      responses:
+        '200':
+          description: Invitation sent successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /referrals/invite/confirm:
+    get:
+      tags:
+        - Referrals
+      summary: Confirm an invite using a magic link
+      description: Confirm an invitation to join the waitlist using a magic link
+      operationId: confirmInvite
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 64
+            maxLength: 64
+          description: 64-character invitation token
+          example: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
+        - name: referralCode
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9]{12}$'
+          description: 12-character alphanumeric referral code
+          example: ABC123DEF456
+      responses:
+        '200':
+          description: Invitation confirmed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /waitlist/summary:
+    get:
+      tags:
+        - Waitlist
+      summary: Get waitlist summary
+      description: Get waitlist summary for the authenticated user
+      operationId: getWaitlistSummary
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Waitlist summary retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /waitlist/leaderboard:
+    get:
+      tags:
+        - Waitlist
+      summary: Get top referrers leaderboard
+      description: Get top referrers leaderboard with pagination
+      operationId: getLeaderboard
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: Page number for pagination
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+          description: Number of leaderboard entries per page
+      responses:
+        '200':
+          description: Leaderboard retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedLeaderboard'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: access_token
+      description: Session token stored in HTTP-only cookie
+
+  schemas:
+    SuccessResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Success message
+          example: Operation completed successfully
+
+    UserRegistrationResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: User registered successfully
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Unique user identifier
+          example: 123e4567-e89b-12d3-a456-426614174000
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: user@example.com
+        referralCode:
+          type: string
+          description: User's unique referral code
+          example: ABC123DEF456
+        FNAME:
+          type: string
+          nullable: true
+          description: User's first name
+          example: John
+        LNAME:
+          type: string
+          nullable: true
+          description: User's last name
+          example: Doe
+        referrals:
+          type: integer
+          description: Number of successful referrals
+          example: 5
+        joinedAt:
+          type: string
+          format: date-time
+          description: When the user joined
+          example: "2023-12-01T10:00:00Z"
+        priority:
+          type: integer
+          description: User's priority in the waitlist
+          example: 1250
+        confirmed:
+          type: boolean
+          description: Whether the user has confirmed their email
+          example: true
+        funded:
+          type: boolean
+          description: Whether the user has funded
+          example: true
+        totalFundedCents:
+          type: integer
+          description: Total amount funded in cents
+          example: 2500
+        fundingTier:
+          $ref: '#/components/schemas/FundingTier'
+        fundedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the user funded
+          example: "2023-12-01T15:30:00Z"
+
+    FundingTier:
+      type: string
+      enum:
+        - starter
+        - mover
+        - builder
+        - insider
+        - backer
+      description: Available funding tiers
+
+    FundingInitiationResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Funding started successfully
+        paymentUrl:
+          type: string
+          format: uri
+          description: URL to complete payment
+          example: https://checkout.stripe.com/pay/cs_test_1234567890
+
+    FundingSummary:
+      type: object
+      properties:
+        funded:
+          type: boolean
+          description: Whether the user has funded
+          example: true
+        totalFundedCents: 
+          type: integer
+          description: Total amount funded in cents
+          example: 2500
+        accountTier:
+          type: string
+          enum: [none, starter, mover, builder, insider, backer]
+          description: Current funding tier
+          example: mover
+        matchBonusCents:
+          type: integer
+          description: Match bonus amount in cents
+          example: 500
+        bonusFreeTrades:
+          type: integer
+          description: Number of bonus free trades earned
+          example: 10
+
+    FundingTierDetails:
+      type: object
+      properties:
+        name:
+          $ref: '#/components/schemas/FundingTier'
+        thresholdCents:
+          type: integer
+          description: Minimum funding amount in cents to reach this tier
+          example: 1000
+        matchBonusCents:
+          type: integer
+          description: Match bonus amount in cents for this tier
+          example: 500
+        bonusFreeTrades:
+          type: integer
+          description: Number of bonus free trades for this tier
+          example: 5
+        inviteBeta:
+          type: boolean
+          description: Whether this tier includes a beta invite
+          example: true  
+        invitePrivateSale:
+          type: boolean
+          description: Whether this tier includes a private sale invite
+          example: false
+        inviteInvestorRound:
+          type: boolean
+          description: Whether this tier includes an investor round invite
+          example: false
+
+
+    FundingTiersList:
+      type: object
+      properties:
+        tiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/FundingTierDetails'
+
+    PaginatedFundingTransactions:
+      type: object
+      properties:
+        transactions:
+          type: array
+          items:
+            $ref: '#/components/schemas/FundingTransaction'
+        pagination:
+          $ref: '#/components/schemas/PaginationInfo'
+    FundingTransaction:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Transaction ID
+          example: 123e4567-e89b-12d3-a456-426614174000
+        user:
+          $ref: '#/components/schemas/User'
+        amountCents:
+          type: integer
+          description: Transaction amount in cents
+          example: 2500
+        currency:
+          type: string
+          description: Currency code (ISO 4217)
+          example: USD
+        status:
+          type: string
+          enum: [pending, completed, failed, refunded]
+          description: Transaction status
+          example: completed
+        method:
+          type: string
+          description: Payment method
+          example: credit_card
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Additional metadata
+          example: {"orderId": "12345"}
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the transaction was completed
+          example: "2023-12-01T16:00:00Z"
+        failedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the transaction failed
+          example: null
+        refundedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the transaction was refunded
+          example: null
+        createdAt:
+          type: string
+          format: date-time
+          description: When the transaction was created
+          example: "2023-12-01T15:30:00Z"
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the transaction was last updated
+          example: "2023-12-01T16:00:00Z"
+
+    FundingActivityList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FundingActivity'
+        pageInfo:
+          type: object
+          properties:
+            nextCursor:
+              type: string
+              nullable: true
+              description: Cursor for the next page
+              example: "2023-12-01T16:00:00Z"
+            hasMore:
+              type: boolean
+              description: Whether there are more records
+              example: true
+
+    FundingActivity:
+      type: object
+      properties:
+        userEmail:
+          type: string
+          description: Masked email of the user
+          example: u***@example.com
+        amountCents:
+          type: integer
+          description: Amount funded in cents
+          example: 2500
+        createdAt:
+          type: string
+          format: date-time
+          description: When the funding occurred
+          example: "2023-12-01T15:30:00Z"
+
+    ReferralTiersList:
+      type: object
+      properties:
+        tiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferralTierDetails'
+
+    ReferralTierDetails:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Tier name
+          example: Top 10
+        maxPosition:
+          type: integer
+          description: Maximum waitlist position for this tier
+          example: 10
+        type:
+          type: string
+          enum: [Stocks, Trades]
+          description: Type of reward for this tier
+          example: Stocks
+        amount:
+          type: integer
+          description: Amount of the reward
+          example: 10000
+        duration:
+          type: integer
+          nullable: true
+          description: Duration of the reward in days
+          example: null
+        description:
+          type: string
+          nullable: true
+          description: Description of the tier
+          example: "Top 10 referrers receive 10,000 shares."
+
+    ReferralSummary:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            referralId:
+              type: string
+              format: uuid
+              description: Unique referral identifier
+              example: 123e4567-e89b-12d3-a456-426
+            email:
+              type: string
+              description: Masked email of the referred user
+              example: n***@example.com
+            confirmed: 
+              type: boolean
+              description: Whether the referral has been confirmed
+              example: true
+            createdAt:
+              type: string
+              format: date-time
+              description: When the referral was created
+              example: "2023-12-01T10:00:00Z"
+        pageInfo:
+          $ref: '#/components/schemas/PageInfo'
+
+    PaginatedReferralActivity:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferralActivity'
+        pagination:
+          $ref: '#/components/schemas/PageInfo'
+
+    ReferralActivity:
+      type: object
+      properties:
+        referrerEmail:
+          type: string
+          description: Masked email of the referrer
+          example: r***@example.com
+        referredEmail:
+          type: string
+          description: Masked email of the referred user
+          example: n***@example.com
+        createdAt:
+          type: string
+          format: date-time
+          description: When the referral occurred
+          example: "2023-12-01T10:00:00Z"
+
+    WaitlistSummary:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          description: User's email address
+          example: user@example.com
+        referralCode:
+          type: string
+          description: User's unique referral code
+          example: ABC123DEF456
+        referralLink:
+          type: string
+          format: uri
+          description: Full referral link
+          example: https://example.com/referral/ABC123DEF456
+        position:
+          type: integer
+          description: Current position in the waitlist
+          example: 1250
+        progress:
+          type: number
+          format: float
+          description: The number of referrals made
+          example: 10
+        tier:
+          $ref: '#/components/schemas/ReferralTierDetails'
+
+    PaginatedLeaderboard:
+      type: object
+      properties:
+        leaderboard:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+          description: Rank on the leaderboard
+          example: 1
+        displayName:
+          type: string
+          description: Masked email of the user
+          example: t***@example.com
+        referralCount:
+          type: integer
+          description: Number of referrals
+          example: 25
+
+    PaginationInfo:
+      type: object
+      properties:
+        page:
+          type: integer
+          description: Current page number
+          example: 1
+        limit:
+          type: integer
+          description: Number of items per page
+          example: 10
+        total:
+          type: integer
+          description: Total number of items
+          example: 150
+        totalPages:
+          type: integer
+          description: Total number of pages
+          example: 15
+        hasMore:
+          type: boolean
+          description: Whether there are more pages
+          example: true
+    
+    PageInfo:
+      type: object
+      properties:
+        nextCursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page
+          example: "2023-12-01T16:00:00Z"
+        hasMore:
+          type: boolean
+          description: Whether there are more records
+          example: true
+
+    Error:
+      type: object
+      properties:
+        message:
+          type: string
+          description: Error message
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                description: Field that caused the error
+              message:
+                type: string
+                description: Error message for the field
+          description: Detailed validation errors
+
+  responses:
+    ValidationError:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              summary: Validation error example
+              value:
+                message: Validation failed
+                errors:
+                  - field: email
+                    message: Email must be a valid email address
+                  - field: token
+                    message: Token must be a valid 64-character string
+
+    Unauthorized:
+      description: Unauthorized access
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              summary: Unauthorized example
+              value:
+                message: Unauthorized access
+
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              summary: Not found example
+              value:
+                message: Resource not found
+
+    ConflictError:
+      description: Resource conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            conflict:
+              summary: Conflict example
+              value:
+                message: User already exists
+
+    InternalServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            serverError:
+              summary: Server error example
+              value:
+                message: Internal server error
